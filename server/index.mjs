@@ -4,6 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { findShapes } from './shapes.mjs';
+import { safeJoin } from './safe-path.mjs';
 import { reviewEnabled, shotVariant, REVIEW_SYSTEM } from './review.mjs';
 import { detectEngines, runWorker, parseVariants, variantInstruction, SWAP_SYSTEM, BRIEF_SYSTEM } from './worker.mjs';
 
@@ -370,12 +371,6 @@ function readBody(req, maxBytes = 15 * 1024 * 1024) {
     });
     req.on('error', reject);
   });
-}
-
-function safeJoin(base, rel) {
-  const resolved = path.resolve(base, rel);
-  if (!resolved.startsWith(path.resolve(base))) return null;
-  return resolved;
 }
 
 const CANVAS_PATH = path.join(DIST_DIR, '__pc_canvas.js');

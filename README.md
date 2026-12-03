@@ -85,6 +85,7 @@ mais barato e rápido.
 npm install
 npm run build          # editor + canvas + motor de efeitos em dist/
 npm run typecheck
+npm test               # testes de unidade/servidor (node:test, sem navegador)
 ```
 
 Testes no Chrome headless em `tests/e2e/` (veja o README de lá).
