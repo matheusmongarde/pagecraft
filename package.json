@@ -9,6 +9,7 @@
     "build": "vite build && vite build -c vite.canvas.config.ts && vite build -c vite.fx.config.ts",
     "start": "node server/index.mjs",
     "typecheck": "tsc --noEmit",
+    "test": "node --test \"tests/unit/*.test.mjs\"",
     "install-skill": "node scripts/install-skill.mjs",
     "build:canvas": "vite build -c vite.canvas.config.ts --watch"
   },

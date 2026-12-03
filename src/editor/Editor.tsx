@@ -222,6 +222,7 @@ export default function Editor() {
   // ── Messages from the canvas ──
   useEffect(() => {
     const onMsg = async (e: MessageEvent) => {
+      if (e.origin !== window.location.origin) return;
       const d = e.data;
       if (!d || d.source !== CANVAS_SOURCE || !d.msg) return;
       if (e.source !== iframeRef.current?.contentWindow) return;

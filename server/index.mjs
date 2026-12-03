@@ -4,6 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { findShapes } from './shapes.mjs';
+import { stripActive } from './sanitize.mjs';
 import { reviewEnabled, shotVariant, REVIEW_SYSTEM } from './review.mjs';
 import { detectEngines, runWorker, parseVariants, variantInstruction, SWAP_SYSTEM, BRIEF_SYSTEM } from './worker.mjs';
 
@@ -45,6 +46,89 @@ const MIME_TYPES = {
   '.woff2': 'font/woff2',
   '.ttf': 'font/ttf',
 };
+
+// /visit renders user HTML, so it must never be able to run script on the API origin.
+const VISIT_CSP =
+  "sandbox; default-src 'none'; script-src 'none'; img-src 'self' data: https:; " +
+  "style-src 'self' 'unsafe-inline' https:; font-src 'self' data: https:; media-src 'self' data: https:; " +
+  "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+const LOCAL_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '::1']);
+
+function normalizeHostname(name) {
+  let host = String(name || '').trim().toLowerCase();
+  if (host.startsWith('[') && host.endsWith(']')) host = host.slice(1, -1);
+  return host;
+}
+
+/** Host header → hostname, dropping the port and IPv6 brackets. */
+function hostHeaderHostname(hostHeader) {
+  const host = String(hostHeader || '').trim().toLowerCase();
+  if (!host) return '';
+  if (host.startsWith('[')) {
+    const end = host.indexOf(']');
+    return end > 0 ? host.slice(1, end) : '';
+  }
+  const colon = host.lastIndexOf(':');
+  return colon > -1 ? host.slice(0, colon) : host;
+}
+
+function isLocalHostname(hostname) {
+  return LOCAL_HOSTNAMES.has(normalizeHostname(hostname));
+}
+
+function isLocalOrigin(origin) {
+  try {
+    const url = new URL(origin);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+    return isLocalHostname(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Local-only API hardening, checked before any route:
+ * - Host must be a loopback name, which defeats DNS rebinding (evil.example → 127.0.0.1).
+ * - A request that carries an Origin must come from this same loopback origin.
+ * - A request with a body must be JSON, so an HTML form (a "simple" cross-site
+ *   request that skips CORS preflight) cannot drive the API with text/plain.
+ * Returns a {status, error} to reject, or null to continue.
+ */
+function securityProblem(req) {
+  const host = req.headers.host;
+  if (!host || !isLocalHostname(hostHeaderHostname(host))) {
+    return { status: 403, error: 'Host não permitido.' };
+  }
+
+  const origin = req.headers.origin;
+  if (origin !== undefined && !isLocalOrigin(origin)) {
+    return { status: 403, error: 'Origem não permitida.' };
+  }
+
+  const method = req.method || 'GET';
+  if (method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE') {
+    const hasBody = Number(req.headers['content-length'] || 0) > 0 || Boolean(req.headers['transfer-encoding']);
+    if (hasBody) {
+      const contentType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+      if (contentType !== 'application/json') {
+        return { status: 415, error: 'Content-Type deve ser application/json.' };
+      }
+    }
+  }
+
+  return null;
+}
+
+function visitHeaders(contentType) {
+  return {
+    'Content-Type': contentType,
+    'Cache-Control': 'no-store',
+    'Content-Security-Policy': VISIT_CSP,
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+  };
+}
 
 function readJson(filePath, fallback) {
   try {
@@ -296,15 +380,6 @@ function cleanFx(fx) {
   const clip = fx.clip && typeof fx.clip === 'object' ? JSON.parse(JSON.stringify(fx.clip)) : null;
   return { motion: str(fx.motion), effects: str(fx.effects), clip, style };
 }
-/** Crude second pass (the editor already sanitized with a real DOM): no scripts, handlers or js: URLs. */
-function stripActive(html) {
-  return html
-    .replace(/<\s*(script|iframe|object|embed|base|meta|frame|frameset|applet|form)\b[\s\S]*?(<\s*\/\s*\1\s*>|\/?>)/gi, '')
-    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/(href|src|action|formaction|xlink:href)\s*=\s*(["'])\s*(javascript|vbscript|data:text\/html)[^"']*\2/gi, '$1=$2#$2')
-    .replace(/<link\b(?![^>]*fonts\.googleapis\.com)[^>]*>/gi, '')
-    .replace(/@import[^;]*;/gi, '');
-}
 
 // ── Aviso de atualização ──
 const UPDATE_REPO = process.env.PAGECRAFT_REPO || 'matheusmongarde/pagecraft';
@@ -521,9 +596,45 @@ function buildPageBrief(body) {
   return lines.join('\n');
 }
 
-const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url || '/', `http://127.0.0.1:${PORT}`);
-  const pathname = decodeURIComponent(url.pathname);
+/**
+ * Parse the request target once. `decodeURIComponent` throws URIError on a
+ * malformed escape (`GET /%`), and the handler is async, so an uncaught throw
+ * there rejects a promise nobody awaits and Node exits: one request killed the
+ * editor. Returns null when the target cannot be parsed.
+ */
+function parseRequest(rawUrl) {
+  try {
+    const url = new URL(rawUrl || '/', `http://127.0.0.1:${PORT}`);
+    return { url, pathname: decodeURIComponent(url.pathname) };
+  } catch {
+    return null;
+  }
+}
+
+const server = http.createServer((req, res) => {
+  handleRequest(req, res).catch((err) => {
+    // Any thrown route (bad path, racing fs stat, ENOSPC on save) must not take
+    // the process down; answer 500 while the response is still writable.
+    console.error('[http] erro não tratado:', err);
+    if (!res.headersSent) sendJson(res, 500, { error: 'Erro interno.' });
+    else res.destroy();
+  });
+});
+
+async function handleRequest(req, res) {
+  const problem = securityProblem(req);
+  if (problem) {
+    res.writeHead(problem.status, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+    });
+    res.end(JSON.stringify({ error: problem.error }));
+    return;
+  }
+
+  const parsed = parseRequest(req.url);
+  if (!parsed) return sendJson(res, 400, { error: 'Caminho inválido.' });
+  const { url, pathname } = parsed;
 
   // SSE stream
   if (req.method === 'GET' && pathname === '/api/events') {
@@ -571,7 +682,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && pathname.startsWith('/visit/')) {
     const rel = pathname.slice('/visit/'.length);
     if (visitPages.has(rel)) {
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.writeHead(200, visitHeaders('text/html; charset=utf-8'));
       res.end(visitPages.get(rel));
       return;
     }
@@ -581,7 +692,7 @@ const server = http.createServer(async (req, res) => {
       res.end('Não encontrado');
       return;
     }
-    res.writeHead(200, { 'Content-Type': MIME_TYPES[path.extname(full).toLowerCase()] || 'application/octet-stream' });
+    res.writeHead(200, visitHeaders(MIME_TYPES[path.extname(full).toLowerCase()] || 'application/octet-stream'));
     fs.createReadStream(full).pipe(res);
     return;
   }
@@ -1155,7 +1266,7 @@ const server = http.createServer(async (req, res) => {
 
   res.writeHead(404);
   res.end('Not found');
-});
+}
 
 setInterval(broadcastAgentStatus, 5000).unref();
 

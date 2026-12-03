@@ -34,7 +34,7 @@ export function diag(event: string, data: Record<string, unknown> = {}) {
   try {
     const body = JSON.stringify({ src: 'canvas', event, page: location.pathname, ...data });
     if (!navigator.sendBeacon?.('/api/client-log', new Blob([body], { type: 'application/json' })))
-      fetch('/api/client-log', { method: 'POST', body, keepalive: true }).catch(() => {});
+      fetch('/api/client-log', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => {});
   } catch {}
 }
 
@@ -1062,6 +1062,7 @@ function boot() {
   }
 
   window.addEventListener('message', (e) => {
+    if (e.origin !== window.location.origin) return;
     const d = e.data;
     if (!d || d.source !== EDITOR_SOURCE || !d.msg) return;
     handle(d.msg as ToCanvas);
