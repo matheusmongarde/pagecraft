@@ -39,6 +39,6 @@ export function diag(event: string, data: Record<string, unknown> = {}) {
   try {
     const body = JSON.stringify({ src: 'editor', event, ...data });
     if (!navigator.sendBeacon?.('/api/client-log', new Blob([body], { type: 'application/json' })))
-      fetch('/api/client-log', { method: 'POST', body, keepalive: true }).catch(() => {});
+      fetch('/api/client-log', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => {});
   } catch {}
 }
