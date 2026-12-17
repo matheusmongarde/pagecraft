@@ -14,7 +14,7 @@ interface Item {
 }
 
 const ITENS: Item[] = [
-  { id: 'x', marca: 'x', titulo: 'Seguir o @mongarde_ no X', texto: 'É onde saem as próximas ferramentas e as skills novas.', acao: 'Seguir', link: 'https://x.com/mongarde_' },
+  { id: 'x', marca: 'x', titulo: 'Seguir o @mongarde no X', texto: 'É onde saem as próximas ferramentas e as skills novas.', acao: 'Seguir', link: 'https://x.com/mongarde' },
   { id: 'mvd', marca: 'mvd', titulo: 'Pôr o seu projeto no ranking', texto: 'Cadastre o que você está construindo no mamaevireidev.com.br.', acao: 'Cadastrar', link: 'https://mamaevireidev.com.br' },
   {
     id: 'clara',

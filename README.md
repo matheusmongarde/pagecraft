@@ -14,7 +14,7 @@
 
 O PageCraft é grátis para sempre. O pedágio é outro, e não custa nada:
 
-1. Seguir o **[@mongarde_](https://x.com/mongarde_)** no X.
+1. Seguir o **[@mongarde](https://x.com/mongarde)** no X.
 2. Cadastrar o seu projeto no ranking do **[mamaevireidev.com.br](https://mamaevireidev.com.br)**.
 3. Dar uma força ao **[Clara Finance](https://github.com/cesaroeduardo/clara-finance?utm_source=mamaevireidev&utm_medium=ranking&utm_campaign=clara-finance&mvd_cid=zVTQdltE9CLQS7Yf)**, projeto de um amigo (uma estrela já ajuda).
 4. Entrar na **[comunidade do X no WhatsApp](https://chat.whatsapp.com/GBKvnYBUEaaBqsJtzibh4r?s=cl&p=i&iam=2)**.
@@ -116,7 +116,7 @@ As licenças dos ícones vão dentro de cada `public/icons/*.json`. Fontes das p
 
 ## Licença
 
-MIT. Use, mude, venda páginas feitas com ele. Só não esquece de seguir o [@mongarde_](https://x.com/mongarde_).
+MIT. Use, mude, venda páginas feitas com ele. Só não esquece de seguir o [@mongarde](https://x.com/mongarde).
 
 ## Bugs e PRs
 
